@@ -76,6 +76,17 @@ class ScientificTests(unittest.TestCase):
             known_risk(0.5, "levels", 12) - known_risk(0.5, "differences", 48), -0.01170
         )
 
+    def test_rare_direction_errors(self):
+        from forecasting.risk_experiments import boundary_risk
+
+        rng = np.random.default_rng(183127)
+        background = parent_paths(rng, 4096)
+        sign = direction(rng, 4096)
+        a = 0.29788994023613713
+        for rep, d in [("levels", 12), ("differences", 48)]:
+            samples = boundary_risk(background, sign, a, rep, d)
+            self.assertLess(abs(samples.mean() - known_risk(a, rep, d)), 0.0015)
+
     def test_translated_binary_channel(self):
         for radius in (0.25, 1.5):
             support = np.array([20 - radius, 20 + radius])

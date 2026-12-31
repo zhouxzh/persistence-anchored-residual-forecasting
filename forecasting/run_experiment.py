@@ -61,6 +61,10 @@ def execute(root, config_path, smoke):
     code_hashes = {str(p): sha(p) for p in Path("forecasting").glob("*.py")}
     if not lock.exists():
         started = time.time()
+        deadline = started + min(168, cfg["limit_hours"]) * 3600
+        prior = root.parent / "interrupted_oracle_7674fd4" / "lock.json"
+        if root.name == "confirmation" and prior.exists():
+            deadline = min(deadline, read(prior)["deadline"])
         record(
             lock,
             dict(
@@ -69,7 +73,7 @@ def execute(root, config_path, smoke):
                 revision=revision,
                 code=code_hashes,
                 start=started,
-                deadline=started + min(168, cfg["limit_hours"]) * 3600,
+                deadline=deadline,
                 python=sys.version,
                 system=platform.platform(),
                 packages=packages,

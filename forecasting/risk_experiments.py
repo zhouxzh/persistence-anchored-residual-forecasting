@@ -79,6 +79,27 @@ def known_risk(a, rep, d):
     return c + w * a * a * binary_mmse(k * a * a)
 
 
+def boundary_risk(background, sign, a, rep, d):
+    """Importance sampling under zero observed trend, targeting the signed truth.
+
+    With log likelihood ratio l = log p(+b)/p(0), the log odds
+    against the mirror are 2*(l + K*a*a/2). Evaluate in log space.
+    """
+    k, w, c = design_parameters(rep, d)
+    neutral = Observation(background[:, : len(J)], rep)
+    slope, offset = neutral.project(np.maximum(J + d, 0)[None, :])
+    score = a * sign[:, 0] * (neutral.z @ slope[0])
+    response = H + offset[0] * DECAY
+    np.testing.assert_allclose(
+        neutral.trend(a, d) - neutral.base,
+        a * sign * np.tanh(score[:, None]) * response,
+        rtol=1e-10,
+        atol=1e-10,
+    )
+    log_weight = score - 0.5 * k * a * a
+    return c + 4 * w * a * a * np.exp(log_weight - 2 * np.logaddexp(0.0, 2 * score))
+
+
 def risk_experiment(folder, config, rng, heartbeat):
     paths = config["oracle_paths"]
     grid = config["grid_size"]
@@ -128,6 +149,14 @@ def risk_experiment(folder, config, rng, heartbeat):
             side.append((losses, exact, phase_change, k, w, c))
         l, r = side
         exact = l[1] - r[1]
+        boundary = boundary_risk(background, sign, a, *left) - boundary_risk(
+            background, sign, a, *right
+        )
+        boundary_error = boundary.std(ddof=1) / np.sqrt(paths)
+        if abs(boundary.mean() - exact) > max(0.005, 8 * boundary_error):
+            raise ValueError(
+                ("boundary sampling discrepancy", design, a, boundary.mean(), exact)
+            )
         if key:
             wanted = {
                 "levels_then_differences": (-1, 1, -1),
@@ -156,6 +185,10 @@ def risk_experiment(folder, config, rng, heartbeat):
                     risk_difference=values.mean(),
                     mcse=values.std(ddof=1) / np.sqrt(paths),
                     known_exact=exact,
+                    known_boundary_estimate=boundary.mean(),
+                    known_boundary_mcse=boundary_error,
+                    ordinary_grid_alert=abs(diffs["known_grid"].mean() - exact)
+                    > max(0.005, 8 * diffs["known_grid"].std(ddof=1) / np.sqrt(paths)),
                     phase_max_change=max(l[2], r[2]),
                     left_information=l[3],
                     right_information=r[3],
@@ -168,7 +201,9 @@ def risk_experiment(folder, config, rng, heartbeat):
             if name == "known_grid" and abs(values.mean() - exact) > max(
                 0.005, 8 * rows[-1]["mcse"]
             ):
-                raise ValueError(("MC discrepancy", rows[-1]))
+                # Ordinary Monte Carlo must still pass outside the rare-error regime.
+                if min(l[3], r[3]) * a * a < 9:
+                    raise ValueError(("MC discrepancy", rows[-1]))
             if (
                 name == "full_mixture"
                 and a == 0.5
