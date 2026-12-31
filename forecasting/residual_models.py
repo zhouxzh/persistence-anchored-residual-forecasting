@@ -117,8 +117,15 @@ def fit(model, rep, train, valid, cfg, seed, load, save, heartbeat):
         ]
     torch.manual_seed(seed)
     net = network(model, z.shape[1], conditional, cfg).cuda()
+    engine = cfg.get("engine", "eager")
+    if engine not in ("graph", "fused", "eager"):
+        raise ValueError(engine)
     opt = torch.optim.AdamW(
-        net.parameters(), lr=cfg["learning_rate"], weight_decay=cfg["weight_decay"]
+        fused=engine != "eager",
+        capturable=engine == "graph",
+        params=net.parameters(),
+        lr=cfg["learning_rate"],
+        weight_decay=cfg["weight_decay"],
     )
     z = tensor(z)
     target = tensor(y)
@@ -133,15 +140,42 @@ def fit(model, rep, train, valid, cfg, seed, load, save, heartbeat):
         opt.load_state_dict(checkpoint["optimizer"])
         best = checkpoint["best"]
         history = checkpoint["history"]
+
+    def update(idx):
+        opt.zero_grad(set_to_none=True)
+        loss = (net(z[idx]) - target[idx]).square().mean()
+        loss.backward()
+        nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+        opt.step()
+
+    graph = None
+    if engine == "graph":
+        if len(z) % batch:
+            raise ValueError("CUDA replay requires whole batches")
+        static_indices = torch.empty(batch, device="cuda", dtype=torch.long)
+        stream = torch.cuda.Stream()
+        stream.wait_stream(torch.cuda.current_stream())
     for epoch in range(len(history), cfg["epochs"]):
         net.train()
         torch.manual_seed(seed + epoch + 1)
-        for idx in torch.randperm(len(z), device="cuda").split(batch):
-            opt.zero_grad(set_to_none=True)
-            loss = (net(z[idx]) - target[idx]).square().mean()
-            loss.backward()
-            nn.utils.clip_grad_norm_(net.parameters(), 1.0)
-            opt.step()
+        permutation = torch.randperm(len(z), device="cuda")
+        if engine == "graph":
+            stream.wait_stream(torch.cuda.current_stream())
+            with torch.cuda.stream(stream):
+                for step, idx in enumerate(permutation.split(batch)):
+                    if graph is None and step < 3:
+                        update(idx)
+                        continue
+                    static_indices.copy_(idx)
+                    if graph is None:
+                        graph = torch.cuda.CUDAGraph()
+                        with torch.cuda.graph(graph, stream=stream):
+                            update(static_indices)
+                    graph.replay()
+            torch.cuda.current_stream().wait_stream(stream)
+        else:
+            for idx in permutation.split(batch):
+                update(idx)
         net.eval()
         with torch.no_grad():
             error = float((net(vx) - vy).square().mean())

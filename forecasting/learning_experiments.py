@@ -40,26 +40,27 @@ def evaluation_cache(config, block, plan, split, heartbeat):
     n = config[split + "_paths"]
     parent = parent_paths(rng, n)
     sign = direction(rng, n)
+    from concurrent.futures import ThreadPoolExecutor
+
+    keys = dict.fromkeys(
+        (rep, a, d) for (rep, *_), entries in plan.items() for _, _, a, d, _ in entries
+    )
+
+    def reference_for(k):
+        rep, a, d = k
+        x, y = paired_trend(parent, sign, a, d)
+        full = (rep, "known_grid", a, d) in plan
+        chunks = [
+            references(x[j : j + 256], rep, a, d, config["phase_nodes"], full)
+            for j in range(0, n, 256)
+        ]
+        return {i: np.concatenate([t[i] for t in chunks]) for i in chunks[0]}, y
+
     cache = {}
-    for (rep, info, aa, dd), entries in plan.items():
-        for design, side, a, d, key in entries:
-            k = (rep, a, d)
-            if k in cache:
-                continue
+    with ThreadPoolExecutor(max_workers=config.get("reference_workers", 1)) as pool:
+        for k, result in zip(keys, pool.map(reference_for, keys)):
+            cache[k] = result
             heartbeat()
-            x, y = paired_trend(parent, sign, a, d)
-            # Remaining mixtures are needed if this same side is also an anchor.
-            full = any(
-                (r == rep and ak == a and dk == d)
-                for r, i, ak, dk in plan
-                if i == "known_grid"
-            )
-            chunks = [
-                references(x[j : j + 256], rep, a, d, config["phase_nodes"], full)
-                for j in range(0, n, 256)
-            ]
-            means = {i: np.concatenate([t[i] for t in chunks]) for i in chunks[0]}
-            cache[k] = (means, y)
     return cache, parent, sign
 
 

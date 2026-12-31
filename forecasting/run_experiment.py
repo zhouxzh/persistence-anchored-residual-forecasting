@@ -17,6 +17,7 @@ import numpy as np
 from .records import read, record, sha, seed_for, complete
 from .risk_experiments import risk_experiment, sign_experiment
 from .learning_experiments import block_experiment
+from .training_sensitivity import sensitivity_block, summarize_sensitivity
 from .inference import (
     power_plan,
     paired,
@@ -62,9 +63,6 @@ def execute(root, config_path, smoke):
     if not lock.exists():
         started = time.time()
         deadline = started + min(168, cfg["limit_hours"]) * 3600
-        prior = root.parent / "interrupted_oracle_7674fd4" / "lock.json"
-        if root.name == "confirmation" and prior.exists():
-            deadline = min(deadline, read(prior)["deadline"])
         record(
             lock,
             dict(
@@ -187,8 +185,12 @@ def execute(root, config_path, smoke):
         run_block(name)
     plan = root / "frozen_design.json"
     if not plan.exists():
-        design = power_plan(root, development, cfg, cutoff - time.time())
-        design.update(lock_sha256=sha(lock), frozen_at=time.time())
+        design = power_plan(root, development, cfg, 0.75 * (cutoff - time.time()))
+        design.update(
+            sensitivity_blocks=cfg["sensitivity_blocks"],
+            lock_sha256=sha(lock),
+            frozen_at=time.time(),
+        )
         record(plan, design)
         record(root / "design_hash.json", dict(sha256=sha(plan)))
     design = read(plan)
@@ -203,9 +205,11 @@ def execute(root, config_path, smoke):
     for i in range(max(len(full), len(extra))):
         queue += full[i : i + 1] + extra[i : i + 1]
 
+    sensitivity = [f"sensitivity_{i:03d}" for i in range(design["sensitivity_blocks"])]
+
     def report(folder):
         manifests = {}
-        for name in ["bayes", "support"] + development + queue:
+        for name in ["bayes", "support"] + development + queue + sensitivity:
             if not complete(root / name, True):
                 raise ValueError(name)
             manifests[name] = sha(root / name / "manifest.json")
@@ -224,6 +228,7 @@ def execute(root, config_path, smoke):
         panel = data[data.block.isin(full)]
         fixed_panel_contrasts(panel, folder)
         bands(panel, folder, cfg)
+        summarize_sensitivity(root, sensitivity, folder)
         from .plots import render
 
         render(root, folder)
@@ -231,12 +236,18 @@ def execute(root, config_path, smoke):
     try:
         for name in queue:
             run_block(name)
+        for name in sensitivity:
+            stage(name, lambda f: sensitivity_block(f, cfg, heartbeat))
     except BudgetExceeded:
-        completed = [name for name in queue if (root / name / "manifest.json").exists()]
+        completed = [
+            name
+            for name in queue + sensitivity
+            if (root / name / "manifest.json").exists()
+        ]
         record(
             root / "partial_coverage.json",
             dict(
-                planned=queue,
+                planned=queue + sensitivity,
                 completed=completed,
                 inference="incomplete design; no confirmatory verdict",
             ),

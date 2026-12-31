@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 name=change_mechanisms
-dir=runs/confirmation
+dir=runs/confirmation_v2
 if tmux has-session -t "=$name" 2>/dev/null; then
     echo "Existing session $name" >&2
     exit 1

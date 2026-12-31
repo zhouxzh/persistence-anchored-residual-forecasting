@@ -1,7 +1,7 @@
 {
-  "protocol": "change_mechanisms_1",
-  "seed": 353912907,
-  "grid_size": 25,
+  "protocol": "change_mechanisms_2",
+  "seed": 823156317,
+  "grid_size": 49,
   "oracle_paths": 4096,
   "oracle_batch": 256,
   "phase_nodes": 256,
@@ -28,5 +28,8 @@
   "alpha": 0.05,
   "power_target": 0.8,
   "bootstrap_draws": 5000,
-  "ridge": 0.0001
+  "ridge": 0.0001,
+  "engine": "graph",
+  "sensitivity_blocks": 32,
+  "reference_workers": 4
 }

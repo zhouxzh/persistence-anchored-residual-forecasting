@@ -30,13 +30,13 @@ INFORMATION = (
 )
 
 
-def parent_paths(rng, n, variance_change=False):
+def parent_paths(rng, n, variance_change=False, *, rho=RHO, innovation_sd=1.0):
     # Exact stationary marginal at -383, independent of subsequent innovations.
-    noise = rng.normal(size=(n, len(TIME)))
-    noise[:, 0] /= np.sqrt(1 - RHO**2)
+    noise = rng.normal(scale=innovation_sd, size=(n, len(TIME)))
+    noise[:, 0] /= np.sqrt(1 - rho**2)
     if variance_change:
         noise[:, TIME >= -11] *= 3
-    return lfilter([1], [1, -RHO], noise, axis=1)
+    return lfilter([1], [1, -rho], noise, axis=1)
 
 
 def direction(rng, n):
