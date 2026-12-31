@@ -1,4 +1,6 @@
 # Third-Party Notices
+The legacy source paths below refer to the pre-restructure snapshot f26760a. The new implementation imports PyTorch and mamba-ssm as dependencies. No historical third-party layer implementations are bundled on the new branch.
+
 
 The MIT license applies to original Regime-Gated Mamba contributions only. Inherited or copied
 third-party material remains subject to its own license and notice requirements.

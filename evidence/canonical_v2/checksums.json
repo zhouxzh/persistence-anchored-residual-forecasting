@@ -1,0 +1,7 @@
+{
+  "release": "canonical_v2",
+  "matrix_rows": 176000,
+  "comparisons": 172,
+  "matrix_sha256": "f01ae1f7696dfb8f31635984f0d2782781537320ff04b60dd7309b9a77dad46b",
+  "summary_sha256": "b863d38bf5f4dcfb10a4c7ffb10f00e4a2fadaafcbcf7dab24dd5910ecf6fc03"
+}
